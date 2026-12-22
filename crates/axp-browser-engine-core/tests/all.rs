@@ -680,6 +680,18 @@ async fn inline_script_mutates_dom_and_scroll_in_observe_and_layout() -> TestRes
         other => return Err(format!("unexpected OpenUrl reply: {other:?}").into()),
     };
 
+    // The external script never arrives; the next tick runs the inline script after it.
+    host_tx
+        .send_request(&WireRequest {
+            request_id: 20,
+            command: HostToRenderer::TickFrame {
+                frame_id,
+                advance_ms: 0,
+            },
+        })
+        .await?;
+    host_tx.recv_response().await?;
+
     host_tx
         .send_request(&WireRequest {
             request_id: 2,

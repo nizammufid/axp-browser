@@ -364,6 +364,13 @@ impl CoreRenderer {
     ) -> Result<RendererToHost, CoreEngineError> {
         let limits = self.active_js_limits();
         let max_hints = self.max_subresource_hints();
+        if let Some(frame) = self.frames.get_mut(&frame_id)
+            && frame.pending_tick_subresources.is_empty()
+        {
+            // Nothing is left to fetch, so a script still missing now has failed to load.
+            frame.pending_script_urls.clear();
+        }
+        self.try_finalize_pending_scripts(frame_id);
         let frame = self
             .frames
             .get_mut(&frame_id)
@@ -609,18 +616,8 @@ fn run_ordered_script_phases(
         }
     }
 
-    let mut classic_scripts: Vec<String> = classic_phase.into_iter().chain(defer_phase).collect();
-    if classic_scripts.len() > 1 {
-        let combined = classic_scripts.join("\n;\n");
-        eval_classic_step(
-            frame,
-            &combined,
-            limits,
-            max_hints,
-            fetch_cache,
-            local_storage,
-        );
-    } else if let Some(src) = classic_scripts.pop() {
+    // Run each script on its own so an error in one does not stop the others.
+    for src in classic_phase.into_iter().chain(defer_phase) {
         eval_classic_step(frame, &src, limits, max_hints, fetch_cache, local_storage);
     }
     for (entry_url, source) in module_phase {

@@ -666,6 +666,78 @@ setTimeout(() => {
     Ok(())
 }
 
+/// Serve `/lib.js` as a script, `/missing.js` as 404, and every other path as `html`.
+#[cfg(unix)]
+async fn spawn_library_server(html: &'static str) -> TestResult<(String, JoinHandle<()>)> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let task = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = [0u8; 1024];
+            let read = stream.read(&mut buf).await.unwrap_or(0);
+            let (status, kind, body) = if buf[..read].starts_with(b"GET /lib.js ") {
+                (
+                    "200 OK",
+                    "text/javascript",
+                    "const lib = () => 'library used';",
+                )
+            } else if buf[..read].starts_with(b"GET /missing.js ") {
+                ("404 Not Found", "text/plain", "missing")
+            } else {
+                ("200 OK", "text/html; charset=utf-8", html)
+            };
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes()).await;
+            let _ = stream.shutdown().await;
+        }
+    });
+    Ok((format!("http://{addr}/"), task))
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn inline_scripts_run_after_earlier_external_scripts() -> TestResult {
+    let html = r#"<!doctype html><html><body><p id="r">library pending</p>
+<script src="/missing.js"></script>
+<script src="/lib.js"></script>
+<script>throw new Error('unrelated');</script>
+<script>document.getElementById('r').textContent = lib();</script>
+</body></html>"#;
+    let (url, server_task) = spawn_library_server(html).await?;
+    let (guard, socket_path) = spawn_multiprocess_daemon().await?;
+
+    let (sid, token) = open_v1_session(&socket_path).await?;
+    let opened = run_cap_job(
+        &socket_path,
+        &sid,
+        &token,
+        "browser.open",
+        json!({ "url": url }),
+    )
+    .await?;
+    assert_eq!(opened["status"], "exited", "browser.open failed: {opened}");
+    let observed = run_cap_job(
+        &socket_path,
+        &sid,
+        &token,
+        "browser.observe",
+        json!({ "tab_id": opened["result"]["tab_id"] }),
+    )
+    .await?;
+    let nodes = observed["result"]["nodes"].to_string();
+    assert!(
+        nodes.contains("library used"),
+        "library must load first: {nodes}"
+    );
+
+    drop(guard);
+    server_task.abort();
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn m4_supplier_portal_end_to_end_demo_with_takeover_and_step_transfer() -> TestResult {
     let stack = spawn_live_stack().await?;

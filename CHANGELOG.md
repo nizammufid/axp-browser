@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Inline scripts now run after the external scripts before them, so pages that load a library and then use it show their content. A script that fails to load no longer holds back the rest.
 - Settled `browser.observe` reads now run the page's timers and load scripts the page added while waiting, so content that appears shortly after load is included.
 - Scripts that a page adds by setting `src` on a new `script` element are now loaded and run. Setting `type` this way also works.
 - `browser.observe` now reports how many nodes were left out of a long page instead of reporting zero.

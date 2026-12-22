@@ -318,6 +318,8 @@ mod tests {
             other => panic!("expected Navigated, got {other:?}"),
         };
 
+        // The external script never arrives; the next tick runs the inline script after it.
+        renderer.tick_frame(frame_id, 0).expect("tick_frame");
         let snap = renderer.query_devtools(frame_id).expect("query_devtools");
         assert_eq!(snap.url, "https://example.test/page");
         assert_eq!(snap.title, "Telemetry Test");

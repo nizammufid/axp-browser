@@ -494,7 +494,7 @@ impl SocketPairAdapter {
         if subresources.is_empty() {
             return Ok(nav);
         }
-        subresources.truncate(self.max_subresource_hints());
+        let scripts = super::bench::clamp_hints(&mut subresources, self.max_subresource_hints());
         if let Ok(client) = &self.net_client {
             let max_bytes = self.max_subresource_bytes();
             let (fetched, fetch_failures) = fetch_page_subresources_with_limit(
@@ -522,7 +522,7 @@ impl SocketPairAdapter {
                 }
             }
         }
-        Ok(nav)
+        self.finish_page_scripts(nav, scripts).await
     }
 }
 

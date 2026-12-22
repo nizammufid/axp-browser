@@ -460,7 +460,7 @@ impl CoreRenderer {
         let before_local_storage = local_storage.clone();
         let parsed_dom = crate::dom::parse_html_chunked(html);
         let manifest = collect_ordered_scripts(&parsed_dom, url);
-        let defer_scripts = self.bench_mode && manifest.has_external;
+        let defer_scripts = manifest.has_external;
         let built = build_document_state(
             url,
             parsed_dom,

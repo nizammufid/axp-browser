@@ -15,10 +15,22 @@ use super::net_bridge::{
     fetch_page_subresources_with_limit,
 };
 use super::wire_codec::unexpected_or_error;
+use crate::adapter::NavigatedState;
 use crate::error::HostError;
 
 /// Maximum multi-round subresource fetch iterations per [`SocketPairAdapter::drain_subresources`] call.
 pub const MAX_SUBRESOURCE_ROUNDS: usize = 32;
+
+/// Longest time a navigation waits for scripts and data that the page requests after loading.
+const PAGE_SCRIPT_BUDGET: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// Keep at most `max` hints and tell whether any of them is a script.
+pub(super) fn clamp_hints(hints: &mut Vec<WireSubresourceHint>, max: usize) -> bool {
+    hints.truncate(max);
+    hints
+        .iter()
+        .any(|hint| hint.kind == WireSubresourceKind::Script)
+}
 
 /// Result returned by [`SocketPairAdapter::tick_frame`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,6 +176,22 @@ impl SocketPairAdapter {
                 Ok(QuerySelectorTextOutcome { found, text })
             }
             other => Err(unexpected_or_error(other, "QuerySelectorTextResult")),
+        }
+    }
+
+    /// Run scripts held back for a failed download, then load what they added, within a time limit.
+    pub(super) async fn finish_page_scripts(
+        &self,
+        nav: NavigatedState,
+        has_scripts: bool,
+    ) -> Result<NavigatedState, HostError> {
+        if !has_scripts {
+            return Ok(nav);
+        }
+        let drain = self.drain_subresources(nav.frame_id, Vec::new());
+        match tokio::time::timeout(PAGE_SCRIPT_BUDGET, drain).await {
+            Ok(result) => result.map(|_| nav),
+            Err(_) => Ok(nav),
         }
     }
 
