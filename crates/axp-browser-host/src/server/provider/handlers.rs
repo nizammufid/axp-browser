@@ -265,6 +265,14 @@ async fn wait_until_settled<A: EngineAdapter + 'static>(
     }
 }
 
+/// Nodes the renderer left out of the page and its embedded frames.
+fn omitted_nodes(page: &WireProjectionPatch, frames: &[WireProjectionPatch]) -> u64 {
+    std::iter::once(page)
+        .chain(frames)
+        .map(|patch| u64::from(patch.omitted_nodes))
+        .sum()
+}
+
 async fn format_observe_output<A: EngineAdapter + 'static>(
     state: &BrowserServerState<A>,
     tab: &TabRecord,
@@ -347,7 +355,8 @@ async fn format_observe_output<A: EngineAdapter + 'static>(
                 ));
             }
             nodes.extend(extra_nodes);
-            let (nodes, truncated_count) = apply_head_tail_budget(nodes, max_nodes);
+            let (nodes, over_budget) = apply_head_tail_budget(nodes, max_nodes);
+            let truncated_count = over_budget as u64 + omitted_nodes(&patch, &child_patches);
             let mut out = json!({
                 "tab_id": tab_id,
                 "frame_id": patch.frame_id,

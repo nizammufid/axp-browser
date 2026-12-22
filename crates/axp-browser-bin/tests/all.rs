@@ -526,6 +526,68 @@ async fn serve_multiprocess_daemon_handles_full_axp_v1_sequence() -> TestResult 
     Ok(())
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn observe_reports_nodes_dropped_by_the_node_limit() -> TestResult {
+    let mut html = String::from("<!doctype html><html><body>");
+    for row in 0..2_200 {
+        html.push_str(&format!("<p>row {row}</p>"));
+    }
+    html.push_str("</body></html>");
+    let (url, shutdown_tx, server_task) = spawn_html_server(html.leak(), "/long").await?;
+    let (guard, socket_path) = spawn_multiprocess_daemon().await?;
+
+    let (sid, token) = open_v1_session(&socket_path).await?;
+    let opened = run_cap_job(
+        &socket_path,
+        &sid,
+        &token,
+        "browser.open",
+        json!({ "url": url }),
+    )
+    .await?;
+    assert_eq!(opened["status"], "exited", "browser.open failed: {opened}");
+    let tab_id = opened["result"]["tab_id"]
+        .as_u64()
+        .ok_or("missing tab_id")?;
+
+    let mut totals = Vec::new();
+    for max_nodes in [64u64, 1_000] {
+        let observed = run_cap_job(
+            &socket_path,
+            &sid,
+            &token,
+            "browser.observe",
+            json!({ "tab_id": tab_id, "max_nodes": max_nodes }),
+        )
+        .await?;
+        assert_eq!(observed["status"], "exited", "observe failed: {observed}");
+        let returned = observed["result"]["nodes"]
+            .as_array()
+            .ok_or("missing nodes array")?
+            .len() as u64;
+        let dropped = observed["result"]["truncated_count"]
+            .as_u64()
+            .ok_or("missing truncated_count")?;
+        assert_eq!(returned, max_nodes);
+        assert!(dropped > 0, "dropped nodes must be reported at {max_nodes}");
+        totals.push(returned + dropped);
+    }
+    assert!(
+        totals[0] >= 4_400,
+        "every row and its text must be counted: {totals:?}"
+    );
+    assert_eq!(
+        totals[0], totals[1],
+        "the total must not depend on the limit"
+    );
+
+    drop(guard);
+    let _ = shutdown_tx.send(());
+    let _ = tokio::time::timeout(Duration::from_secs(2), server_task).await;
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn m4_supplier_portal_end_to_end_demo_with_takeover_and_step_transfer() -> TestResult {
     let stack = spawn_live_stack().await?;
@@ -4824,6 +4886,7 @@ async fn extract_formats_markdown_json_text_and_masks_password() -> TestResult {
         cursor: 1,
         mutation_seq: 1,
         is_snapshot: true,
+        omitted_nodes: 0,
         nodes: vec![WireNodeEntry {
             slot_index: 0,
             slot_generation: 1,
@@ -5604,6 +5667,7 @@ impl axp_browser_host::EngineAdapter for RecordingViewerAdapter {
                 cursor: 1,
                 mutation_seq: 1,
                 is_snapshot: true,
+                omitted_nodes: 0,
                 nodes: Vec::new(),
                 removed_slots: Vec::new(),
                 geometry_scroll_deltas: Vec::new(),

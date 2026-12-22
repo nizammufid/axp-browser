@@ -332,6 +332,7 @@ fn default_document_node(url: &str) -> WireNodeEntry {
 fn build_snapshot(frame: &SimFrame, max_nodes: u32) -> WireProjectionPatch {
     let mut nodes: Vec<WireNodeEntry> = frame.nodes.values().cloned().collect();
     nodes.sort_by_key(|node| node.slot_index);
+    let omitted = nodes.len().saturating_sub(max_nodes as usize);
     nodes.truncate(max_nodes as usize);
     WireProjectionPatch {
         frame_id: frame.frame_id,
@@ -341,6 +342,7 @@ fn build_snapshot(frame: &SimFrame, max_nodes: u32) -> WireProjectionPatch {
         mutation_seq: frame.mutation_seq,
         is_snapshot: true,
         nodes,
+        omitted_nodes: u32::try_from(omitted).unwrap_or(u32::MAX),
         removed_slots: Vec::new(),
         geometry_scroll_deltas: Vec::new(),
     }

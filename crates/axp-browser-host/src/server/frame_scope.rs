@@ -217,6 +217,7 @@ mod tests {
                 cursor: 1,
                 mutation_seq: 1,
                 is_snapshot: true,
+                omitted_nodes: 0,
                 nodes: vec![WireNodeEntry {
                     slot_index,
                     slot_generation: 1,
@@ -650,6 +651,7 @@ mod tests {
                 cursor: 1,
                 mutation_seq: 1,
                 is_snapshot: true,
+                omitted_nodes: 0,
                 nodes: vec![WireNodeEntry {
                     slot_index: 1,
                     slot_generation: 1,
@@ -881,6 +883,7 @@ mod tests {
                 cursor: 1,
                 mutation_seq: 1,
                 is_snapshot: true,
+                omitted_nodes: 0,
                 nodes,
                 removed_slots: Vec::new(),
                 geometry_scroll_deltas: Vec::new(),

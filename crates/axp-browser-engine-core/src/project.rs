@@ -68,10 +68,11 @@ pub fn project_snapshot(
     let label_map = build_label_for_map(dom);
     let mut nodes: Vec<WireNodeEntry> = Vec::new();
     let mut included: HashSet<u32> = HashSet::new();
+    let mut uncollected = 0usize;
     let mut stack: Vec<(u32, u32, usize)> = vec![(dom.document_slot(), NO_PARENT_SLOT, 1)];
 
     while let Some((slot_idx, parent_slot, depth)) = stack.pop() {
-        if nodes.len() >= MAX_NODES_PER_PATCH || depth > MAX_TREE_DEPTH {
+        if depth > MAX_TREE_DEPTH {
             continue;
         }
         let Some(slot) = dom.get(slot_idx) else {
@@ -82,6 +83,11 @@ pub fn project_snapshot(
         }
         if !should_emit_slot(slot) {
             push_projected_children(dom, slot, parent_slot, depth, &mut stack);
+            continue;
+        }
+        if nodes.len() >= MAX_NODES_PER_PATCH {
+            uncollected += 1;
+            push_projected_children(dom, slot, parent_slot, depth + 1, &mut stack);
             continue;
         }
         let effective_parent = if parent_slot == NO_PARENT_SLOT || included.contains(&parent_slot) {
@@ -111,7 +117,7 @@ pub fn project_snapshot(
         }
     }
 
-    let (nodes, _dropped) = crate::project_budget::apply_head_tail_budget(nodes, cap);
+    let (nodes, dropped) = crate::project_budget::apply_head_tail_budget(nodes, cap);
 
     WireProjectionPatch {
         frame_id,
@@ -121,6 +127,7 @@ pub fn project_snapshot(
         mutation_seq,
         is_snapshot: true,
         nodes,
+        omitted_nodes: u32::try_from(dropped + uncollected).unwrap_or(u32::MAX),
         removed_slots: Vec::new(),
         geometry_scroll_deltas: Vec::new(),
     }
@@ -176,10 +183,11 @@ pub fn project_snapshot_with_layout_and_focus(
     let label_map = build_label_for_map(dom);
     let mut nodes: Vec<WireNodeEntry> = Vec::new();
     let mut included: HashSet<u32> = HashSet::new();
+    let mut uncollected = 0usize;
     let mut stack: Vec<(u32, u32, usize)> = vec![(dom.document_slot(), NO_PARENT_SLOT, 1)];
 
     while let Some((slot_idx, parent_slot, depth)) = stack.pop() {
-        if nodes.len() >= MAX_NODES_PER_PATCH || depth > MAX_TREE_DEPTH {
+        if depth > MAX_TREE_DEPTH {
             continue;
         }
         let Some(slot) = dom.get(slot_idx) else {
@@ -198,6 +206,11 @@ pub fn project_snapshot_with_layout_and_focus(
         }
         if is_hidden || !should_emit_slot(slot) {
             push_projected_children(dom, slot, parent_slot, depth, &mut stack);
+            continue;
+        }
+        if nodes.len() >= MAX_NODES_PER_PATCH {
+            uncollected += 1;
+            push_projected_children(dom, slot, parent_slot, depth + 1, &mut stack);
             continue;
         }
         let effective_parent = if parent_slot == NO_PARENT_SLOT || included.contains(&parent_slot) {
@@ -230,7 +243,7 @@ pub fn project_snapshot_with_layout_and_focus(
         }
     }
 
-    let (nodes, _dropped) = crate::project_budget::apply_head_tail_budget(nodes, cap);
+    let (nodes, dropped) = crate::project_budget::apply_head_tail_budget(nodes, cap);
     let vp = layout.viewport();
     let geometry_scroll_deltas = layout.geometry_scroll_deltas(vp.scroll_x, vp.scroll_y);
 
@@ -242,6 +255,7 @@ pub fn project_snapshot_with_layout_and_focus(
         mutation_seq,
         is_snapshot: true,
         nodes,
+        omitted_nodes: u32::try_from(dropped + uncollected).unwrap_or(u32::MAX),
         removed_slots: Vec::new(),
         geometry_scroll_deltas,
     }

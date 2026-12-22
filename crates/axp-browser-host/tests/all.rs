@@ -142,6 +142,7 @@ fn validity_table_rejects_cycles_regressed_generations_and_dangling_children() {
         cursor: 1,
         mutation_seq: 1,
         is_snapshot: true,
+        omitted_nodes: 0,
         nodes: vec![
             mk_entry(0, 2, NO_PARENT, "document", "Root", 100.0),
             mk_entry(1, 2, 0, "group", "Child", 50.0),
@@ -158,6 +159,7 @@ fn validity_table_rejects_cycles_regressed_generations_and_dangling_children() {
         cursor: 2,
         mutation_seq: 2,
         is_snapshot: false,
+        omitted_nodes: 0,
         nodes: vec![mk_entry(0, 2, 1, "document", "Root", 100.0)],
         ..initial.clone()
     };
@@ -171,6 +173,7 @@ fn validity_table_rejects_cycles_regressed_generations_and_dangling_children() {
         cursor: 2,
         mutation_seq: 2,
         is_snapshot: false,
+        omitted_nodes: 0,
         nodes: vec![mk_entry(1, 1, 0, "group", "Child", 50.0)],
         ..initial.clone()
     };
@@ -184,6 +187,7 @@ fn validity_table_rejects_cycles_regressed_generations_and_dangling_children() {
         cursor: 2,
         mutation_seq: 2,
         is_snapshot: false,
+        omitted_nodes: 0,
         nodes: Vec::new(),
         removed_slots: vec![0],
         ..initial
@@ -1791,6 +1795,7 @@ async fn consistent_observe_returns_renderer_unresponsive_on_timeout() -> TestRe
             cursor: 7,
             mutation_seq: 7,
             is_snapshot: true,
+            omitted_nodes: 0,
             nodes: Vec::new(),
             removed_slots: Vec::new(),
             geometry_scroll_deltas: Vec::new(),
@@ -5829,6 +5834,7 @@ impl EngineAdapter for RedactingCaptureAdapter {
             cursor: 1,
             mutation_seq: 1,
             is_snapshot: true,
+            omitted_nodes: 0,
             nodes: vec![WireNodeEntry {
                 slot_index: 5,
                 slot_generation: 1,
@@ -6234,6 +6240,7 @@ impl EngineAdapter for DialogAdapter {
             cursor: 1,
             mutation_seq: 1,
             is_snapshot: true,
+            omitted_nodes: 0,
             nodes: vec![WireNodeEntry {
                 slot_index: 2,
                 slot_generation: 1,

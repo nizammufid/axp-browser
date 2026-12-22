@@ -485,6 +485,8 @@ pub struct WireProjectionPatch {
     pub is_snapshot: bool,
     /// Inserted or updated node entries.
     pub nodes: Vec<WireNodeEntry>,
+    /// Nodes left out of `nodes` because of the node limit.
+    pub omitted_nodes: u32,
     /// Slot indices removed in this patch.
     pub removed_slots: Vec<u32>,
     /// Geometry and scroll offset deltas applied without rebuilding node text.

@@ -102,6 +102,7 @@ fn oversized_and_too_deep_patches_rejected() {
         cursor: 1,
         mutation_seq: 1,
         is_snapshot: true,
+        omitted_nodes: 0,
         nodes: too_many_nodes,
         removed_slots: Vec::new(),
         geometry_scroll_deltas: Vec::new(),
@@ -137,6 +138,7 @@ fn oversized_and_too_deep_patches_rejected() {
         cursor: 1,
         mutation_seq: 1,
         is_snapshot: true,
+        omitted_nodes: 0,
         nodes: too_deep_nodes,
         removed_slots: Vec::new(),
         geometry_scroll_deltas: Vec::new(),
@@ -153,6 +155,7 @@ fn oversized_and_too_deep_patches_rejected() {
         cursor: 1,
         mutation_seq: 1,
         is_snapshot: true,
+        omitted_nodes: 0,
         nodes: vec![WireNodeEntry {
             slot_index: 0,
             slot_generation: 1,
