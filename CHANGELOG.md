@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Settled `browser.observe` reads now run the page's timers and load scripts the page added while waiting, so content that appears shortly after load is included.
 - Scripts that a page adds by setting `src` on a new `script` element are now loaded and run. Setting `type` this way also works.
 - `browser.observe` now reports how many nodes were left out of a long page instead of reporting zero.
 - One-shot commands such as `axp-browser extract` and `axp-browser screenshot` return as soon as the page is done instead of always waiting two more seconds.

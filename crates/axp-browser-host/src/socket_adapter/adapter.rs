@@ -59,17 +59,18 @@ impl Drop for PendingGuard {
 }
 
 #[derive(Debug, Clone)]
-struct FrameMeta {
+pub(super) struct FrameMeta {
     tab_id: u64,
     origin_id: u64,
-    document_epoch: u64,
+    pub(super) document_epoch: u64,
     url: String,
     origin: Option<OriginTuple>,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct AdapterState {
-    frames: HashMap<u64, FrameMeta>,
+    pub(super) frames: HashMap<u64, FrameMeta>,
+    pub(super) clocks: super::observe::FrameClocks,
     validity: NodeValidityTable,
     pub(super) cache: ObservationCache,
 }

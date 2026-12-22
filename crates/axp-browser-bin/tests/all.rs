@@ -588,6 +588,84 @@ async fn observe_reports_nodes_dropped_by_the_node_limit() -> TestResult {
     Ok(())
 }
 
+/// Serve `/late.js` as a script and every other path as `html`.
+#[cfg(unix)]
+async fn spawn_late_script_server(html: &'static str) -> TestResult<(String, JoinHandle<()>)> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let task = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = [0u8; 1024];
+            let read = stream.read(&mut buf).await.unwrap_or(0);
+            let (kind, body) = if buf[..read].starts_with(b"GET /late.js ") {
+                (
+                    "text/javascript",
+                    "document.getElementById('script').textContent = 'script ran';",
+                )
+            } else {
+                ("text/html; charset=utf-8", html)
+            };
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes()).await;
+            let _ = stream.shutdown().await;
+        }
+    });
+    Ok((format!("http://{addr}/"), task))
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn settled_observation_includes_timer_and_added_script_content() -> TestResult {
+    let html = r#"<!doctype html><html><body>
+<p id="timer">timer pending</p><p id="script">script pending</p>
+<script>
+setTimeout(() => {
+  document.getElementById('timer').textContent = 'timer ran';
+  const added = document.createElement('script');
+  added.src = '/late.js';
+  document.body.appendChild(added);
+}, 50);
+</script></body></html>"#;
+    let (url, server_task) = spawn_late_script_server(html).await?;
+    let (guard, socket_path) = spawn_multiprocess_daemon().await?;
+
+    let (sid, token) = open_v1_session(&socket_path).await?;
+    let opened = run_cap_job(
+        &socket_path,
+        &sid,
+        &token,
+        "browser.open",
+        json!({ "url": url }),
+    )
+    .await?;
+    assert_eq!(opened["status"], "exited", "browser.open failed: {opened}");
+    let observed = run_cap_job(
+        &socket_path,
+        &sid,
+        &token,
+        "browser.observe",
+        json!({
+            "tab_id": opened["result"]["tab_id"],
+            "consistency": "settled",
+            "quiet_window_ms": 300,
+            "max_wait_ms": 3_000,
+        }),
+    )
+    .await?;
+    assert_eq!(observed["status"], "exited", "observe failed: {observed}");
+    assert_eq!(observed["result"]["settled"], true);
+    let nodes = observed["result"]["nodes"].to_string();
+    assert!(nodes.contains("timer ran"), "timer must run: {nodes}");
+    assert!(nodes.contains("script ran"), "script must run: {nodes}");
+
+    drop(guard);
+    server_task.abort();
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn m4_supplier_portal_end_to_end_demo_with_takeover_and_step_transfer() -> TestResult {
     let stack = spawn_live_stack().await?;

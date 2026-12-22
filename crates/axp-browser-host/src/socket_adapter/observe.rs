@@ -1,5 +1,6 @@
 //! Observation consistency and settle-barrier helpers for `SocketPairAdapter`.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use axp_browser_ipc::{HostToRenderer, RendererToHost, WireObservation};
@@ -12,6 +13,9 @@ use crate::cache::{
     SETTLE_POLL_BACKOFF,
 };
 use crate::error::HostError;
+
+/// Document epoch and last event-loop tick of each frame that was asked to settle.
+pub(super) type FrameClocks = HashMap<u64, (u64, Instant)>;
 
 impl SocketPairAdapter {
     /// Observe `frame_id` honoring `ObserveConsistency` against the local cache.
@@ -148,6 +152,19 @@ impl SocketPairAdapter {
         quiet_window_ms: u64,
         max_wait_ms: u64,
     ) -> Result<SettledState, HostError> {
+        // Stop just before the caller's own deadline so slow scripts end as "not settled".
+        let budget = Duration::from_millis(max_wait_ms).saturating_sub(SETTLE_POLL_BACKOFF);
+        let caught_up = if budget.is_zero() {
+            true
+        } else {
+            match tokio::time::timeout(budget, self.advance_frame_clock(frame_id)).await {
+                Ok(advanced) => {
+                    advanced?;
+                    true
+                }
+                Err(_) => false,
+            }
+        };
         match self
             .call(HostToRenderer::WaitSettled {
                 frame_id,
@@ -167,9 +184,38 @@ impl SocketPairAdapter {
                 document_epoch,
                 mutation_seq,
                 cursor,
-                settled,
+                settled: settled && caught_up,
             }),
             other => Err(unexpected_or_error(other, "Settled")),
         }
+    }
+
+    /// Run the page's event loop up to the current time: fire due timers, then fetch and run
+    /// scripts the page added.
+    async fn advance_frame_clock(&self, frame_id: u64) -> Result<(), HostError> {
+        let elapsed_ms = {
+            let mut guard = self.state.lock().await;
+            let state = &mut *guard;
+            state.clocks.retain(|id, _| state.frames.contains_key(id));
+            let Some(epoch) = state.frames.get(&frame_id).map(|meta| meta.document_epoch) else {
+                return Ok(());
+            };
+            let now = Instant::now();
+            let clock = state.clocks.entry(frame_id).or_insert((epoch, now));
+            if clock.0 != epoch {
+                *clock = (epoch, now);
+            }
+            let elapsed_ms =
+                u64::try_from(now.duration_since(clock.1).as_millis()).unwrap_or(u64::MAX);
+            // Keep the sub-millisecond remainder for the next tick.
+            clock.1 += Duration::from_millis(elapsed_ms);
+            elapsed_ms
+        };
+        let tick = self.tick_frame(frame_id, elapsed_ms).await?;
+        if !tick.pending_subresources.is_empty() {
+            self.drain_subresources(frame_id, tick.pending_subresources)
+                .await?;
+        }
+        Ok(())
     }
 }
