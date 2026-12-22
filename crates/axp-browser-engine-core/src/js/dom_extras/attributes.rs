@@ -7,8 +7,8 @@ use ecmar::{EcmaResult, Handle, HostData, JsValue, Vm};
 use crate::dom::NodeKind;
 use crate::js::dom_bridge::{check_string_limit, with_bridge};
 use crate::js::ecmar_rt::{
-    alloc_object, arg, arg_str, define_readonly_prop, define_stateless_method, dom_exception,
-    get_prop, get_this_data, js_bool, js_null, js_num, js_str, set_prop,
+    alloc_object, arg, arg_str, define_accessor, define_readonly_prop, define_stateless_method,
+    dom_exception, get_prop, get_this_data, js_bool, js_null, js_num, js_str, set_prop,
 };
 use crate::js::element::{ElementHandle, require_live_handle};
 use crate::js::iframe::with_doc_dom;
@@ -21,6 +21,56 @@ const RESERVED_MAP_PROPS: [&str; 5] = [
     "removeNamedItem",
     "setNamedItem",
 ];
+
+/// Attach the `src` and `type` properties, which mirror their attributes, if `obj` is a script.
+pub(crate) fn attach_script_accessors(vm: &mut Vm, obj: Handle) -> EcmaResult<()> {
+    let handle = require_live_handle(vm, JsValue::from_handle(obj))?;
+    let is_script = with_doc_dom(vm, handle.doc_id, |state| {
+        state
+            .dom
+            .get_checked(handle.slot, handle.generation)
+            .and_then(|node| node.tag())
+            .is_some_and(|tag| tag.eq_ignore_ascii_case("script"))
+    })?;
+    if !is_script {
+        return Ok(());
+    }
+    for name in ["src", "type"] {
+        define_accessor(
+            vm,
+            obj,
+            name,
+            Some(Box::new(move |vm, this, _| {
+                let handle = require_live_handle(vm, this)?;
+                let value = with_doc_dom(vm, handle.doc_id, |state| {
+                    state
+                        .dom
+                        .get_checked(handle.slot, handle.generation)
+                        .and_then(|node| node.attr(name))
+                        .unwrap_or_default()
+                        .to_owned()
+                })?;
+                js_str(vm, &value)
+            })),
+            Some(Box::new(move |vm, this, args| {
+                let handle = require_live_handle(vm, this)?;
+                let max_bytes = with_bridge(vm, |state| state.limits.max_string_bytes)?;
+                let value = arg_str(vm, args, 0);
+                check_string_limit(&value, max_bytes, name)?;
+                with_doc_dom(vm, handle.doc_id, |state| {
+                    if let Some(node) = state.dom.get_mut(handle.slot)
+                        && node.generation == handle.generation
+                    {
+                        node.set_attr(name, value);
+                        state.dom_mutated = true;
+                    }
+                })?;
+                Ok(JsValue::undefined())
+            })),
+        )?;
+    }
+    Ok(())
+}
 
 struct NamedNodeMapData {
     owner: Option<ElementHandle>,
@@ -227,5 +277,44 @@ fn named_node_map_remove_named_item(
     match cached_attr {
         Some(attr) => Ok(attr),
         None => alloc_attr_object(vm, &name, &value, owner_val),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use crate::dom::parse_html_chunked;
+    use crate::js::backend::JsLimits;
+    use crate::js::realm::FrameJsRealm;
+
+    #[test]
+    fn script_src_and_type_properties_set_the_attributes() {
+        let mut dom =
+            parse_html_chunked(r#"<!doctype html><html><body><p id="out"></p></body></html>"#);
+        let mut realm = FrameJsRealm::new(1);
+        realm
+            .eval_script(
+                &mut dom,
+                r#"
+                const s = document.createElement("script");
+                const before = s.src;
+                s.src = "/late.js";
+                s.type = "module";
+                document.getElementById("out").textContent =
+                    [before, s.getAttribute("src"), s.src, s.getAttribute("type"), s.type].join("|");
+                "#,
+                JsLimits::default(),
+                None,
+                None,
+                &HashMap::new(),
+            )
+            .expect("script must run");
+        let out = dom
+            .iter_slots()
+            .find(|slot| slot.attr("id") == Some("out"))
+            .map(|slot| dom.text_content(slot.slot_index))
+            .unwrap_or_default();
+        assert_eq!(out, "|/late.js|/late.js|module|module");
     }
 }

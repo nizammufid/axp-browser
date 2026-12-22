@@ -9,7 +9,7 @@ use crate::dom::{NO_NODE, NodeKind, SlabDom};
 use crate::js::dom_bridge::{
     cache_element_wrapper, check_string_limit, get_cached_element_wrapper, with_bridge,
 };
-use crate::js::dom_extras::attach_extra_element_apis;
+use crate::js::dom_extras::{attach_extra_element_apis, attach_script_accessors};
 pub(crate) use crate::js::dom_ranges::element_append_child_impl as element_append_child;
 use crate::js::dom_ranges::element_insert_before_impl;
 use crate::js::ecmar_rt::{
@@ -281,6 +281,7 @@ pub(crate) fn make_element_object(handle: ElementHandle, vm: &mut Vm) -> EcmaRes
     if is_media {
         attach_media_element_api(vm, obj)?;
     }
+    attach_script_accessors(vm, obj)?;
     cache_element_wrapper(vm, cache_key.0, cache_key.1, cache_key.2, obj)?;
     Ok(obj)
 }

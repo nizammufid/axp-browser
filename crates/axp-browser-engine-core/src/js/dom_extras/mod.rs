@@ -11,6 +11,7 @@ mod style;
 mod traversal;
 mod window;
 
+pub(crate) use attributes::attach_script_accessors;
 pub(crate) use element::{attach_extra_element_apis, element_append, element_remove_child};
 pub(crate) use media_query::current_media_env;
 #[cfg(test)]
